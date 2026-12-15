@@ -23,3 +23,6 @@ evidencias/
 *.pdf
 *_plan.txt
 *.tfplan
+
+# Planes guardados por los scripts
+tfplan-*
