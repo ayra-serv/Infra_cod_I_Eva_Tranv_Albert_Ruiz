@@ -4,7 +4,8 @@
 **Institución:** Duoc UC - Escuela de Informática y Telecomunicaciones  
 **Ambiente de ejecución:** AWS Academy Learner Lab (`us-east-1` y `us-west-2`)  
 **Responsable:** Albert Ruiz  
-**Base:** proyecto Terraform de la Evaluación Parcial N° 3 (ver historial de commits)
+**Base:** proyecto Terraform de la Evaluación Parcial N° 3 (ver historial de commits)  
+**Informe técnico:** [INFORME.md](INFORME.md)
 
 ---
 
