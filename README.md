@@ -5,7 +5,8 @@
 **Ambiente de ejecución:** AWS Academy Learner Lab (`us-east-1` y `us-west-2`)  
 **Responsable:** Albert Ruiz  
 **Base:** proyecto Terraform de la Evaluación Parcial N° 3 (ver historial de commits)  
-**Informe técnico:** [INFORME.md](INFORME.md)
+**Informe técnico:** [INFORME.md](INFORME.md)  
+**Wiki:** [github.com/ayra-serv/Infra_cod_I_Eva_Tranv_Albert_Ruiz/wiki](https://github.com/ayra-serv/Infra_cod_I_Eva_Tranv_Albert_Ruiz/wiki)
 
 ---
 
@@ -126,6 +127,8 @@ terraform destroy -var-file=env/dev.tfvars
 ```
 
 ### Guion sugerido para la evaluación
+> Antes de empezar, verifique que `incorporar_objetos_nuevos = false` en `env/dev.tfvars`, para que el paso 2 muestre la incorporación de los objetos nuevos.
+
 1. **Ítem I:** `levantar.ps1 -Ambiente dev` → mostrar outputs, navegador y consola AWS.
 2. **Nuevos objetos:** `incorporar_objetos_nuevos = true` en `env/dev.tfvars` → `02-desplegar.ps1 -Ambiente dev` (el plan muestra solo las adiciones) → `03-verificar.ps1 -Ambiente dev`.
 3. **Drift:** `04-drift.ps1 -Ambiente dev`.
