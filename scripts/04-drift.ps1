@@ -11,7 +11,8 @@
 # Uso: .\scripts\04-drift.ps1 -Ambiente dev
 # ==============================================================================
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('dev', 'qa', 'staging', 'prod')][string]$Ambiente
+    [Parameter(Mandatory = $true)][ValidateSet('dev', 'qa', 'staging', 'prod')][string]$Ambiente,
+    [switch]$SinPausas
 )
 . "$PSScriptRoot\comun.ps1"
 Test-Ambiente $Ambiente
@@ -19,7 +20,10 @@ $region = Get-RegionAmbiente $Ambiente
 $varFile = "-var-file=env/$Ambiente.tfvars"
 $log = Get-RutaEvidencia $Ambiente 'drift'
 
-function Wait-Explicacion { Read-Host '  [Enter] para continuar' | Out-Null }
+function Wait-Explicacion {
+    if ($SinPausas) { Start-Sleep -Seconds 2; return }
+    Read-Host '  [Enter] para continuar' | Out-Null
+}
 
 Initialize-Backend $Ambiente
 

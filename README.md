@@ -104,8 +104,9 @@ Set-ExecutionPolicy -Scope Process Bypass
 | `01-backend.ps1` | Crea el bucket de estado si no existe y genera `backend.hcl` |
 | `02-desplegar.ps1 -Ambiente X [-SoloPlan]` | `init` con backend → `workspace select -or-create` → `fmt` → `validate` → `plan -out` → control del límite de EC2 → `apply` |
 | `03-verificar.ps1 -Ambiente X` | Outputs, `state list`, HTTP 200 en los ALB con balanceo, EC2 y RDS por AWS CLI, objetos nuevos |
-| `04-drift.ps1 -Ambiente X` | Demostración guiada de drift y su corrección |
+| `04-drift.ps1 -Ambiente X [-SinPausas]` | Demostración guiada de drift y su corrección |
 | `05-destruir.ps1 -Ambiente X` | `destroy`. En prod, primero desactiva `deletion_protection` de forma controlada |
+| `06-capturas.ps1 -Ambiente X` | Capturas PNG en alta resolución (2×) de variables, plan, apply, outputs, state, verificación, drift y portal, con el Account ID y la IP enmascarados → `capturas/<ambiente>/` |
 
 Toda la salida queda en `evidencias/` (excluida de Git porque contiene ARNs e IDs de la cuenta).
 

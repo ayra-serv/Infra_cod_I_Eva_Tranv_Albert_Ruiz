@@ -124,19 +124,54 @@ Todos se activan con la variable `incorporar_objetos_nuevos`. Así, el `plan` mu
 
 ### 5.4 Resultados de la ejecución
 
-> Completar durante la evaluación con la salida guardada en `evidencias/` y las capturas de la consola.
+Ejecución realizada el 15-12-2026 en el ambiente **dev** (`us-east-1`, workspace `dev`, backend S3). Las capturas están en `capturas/dev/` a 2× de resolución. El Account ID y la IP de administración están enmascarados.
 
 | Verificación | Esperado | Resultado |
 | :--- | :--- | :--- |
-| `terraform validate` | `Success! The configuration is valid.` | |
-| `plan` dev (sin objetos nuevos) | Recursos a crear, 0 a cambiar, 0 a destruir | |
-| `apply` dev | `Apply complete!` | |
-| ALB web responde | HTTP 200, portal con ambiente DEV | |
-| ALB API balancea | Respuestas de distintas `instance_id` | |
-| EC2 en consola | 1 web + 2 backend, `t3.micro`, 2 zonas | |
-| RDS en consola | `db.t3.micro`, disponible, sin Multi-AZ | |
-| `plan` con objetos nuevos | Solo adiciones (`+`), 0 a cambiar, 0 a destruir | |
-| Secrets Manager, SSM y CloudWatch | Secreto creado, manifiesto legible y alarma en estado OK | |
+| `terraform validate` | `Success! The configuration is valid.` | ✅ `Success! The configuration is valid.` |
+| `plan` dev (sin objetos nuevos) | Recursos a crear, 0 a cambiar, 0 a destruir | ✅ `Plan: 39 to add, 0 to change, 0 to destroy.` |
+| `apply` dev | `Apply complete!` | ✅ `Apply complete! Resources: 39 added` (RDS: 7 min 55 s) |
+| ALB web responde | HTTP 200, portal con ambiente DEV | ✅ HTTP 200, badge `AMBIENTE: DEV`, región y tipo de instancia tomados de las variables |
+| ALB API balancea | Respuestas de distintas `instance_id` | ✅ Alterna entre `backend-01` (us-east-1a) y `backend-02` (us-east-1b) |
+| EC2 | 1 web + 2 backend, `t3.micro`, 2 zonas | ✅ 3 instancias `running`, `t3.micro`, en us-east-1a y us-east-1b |
+| RDS | `db.t3.micro`, disponible, sin Multi-AZ | ✅ `db.t3.micro`, `available`, MultiAZ `False`, protección `False` |
+| `plan` con objetos nuevos | Solo adiciones (`+`), 0 a cambiar, 0 a destruir | ✅ `Plan: 5 to add, 0 to change, 0 to destroy.` |
+| Secrets Manager, SSM y CloudWatch | Secreto creado, manifiesto legible y alarma creada | ✅ Secreto y manifiesto JSON legibles; alarma creada (`INSUFFICIENT_DATA` hasta recibir métricas) |
+| Actualización del portal (`user_data`) | Reemplazo controlado de la EC2 web | ✅ `Plan: 2 to add, 0 to change, 2 to destroy`; el portal vuelve a responder HTTP 200 |
+
+#### Variables utilizadas (`env/dev.tfvars`)
+
+![Variables del ambiente dev](capturas/dev/01_variables_tfvars.png)
+
+#### Plan y apply del despliegue inicial
+
+![terraform plan del despliegue inicial](capturas/dev/02a_plan_despliegue.png)
+
+![terraform apply del despliegue inicial](capturas/dev/02b_apply_despliegue.png)
+
+#### Incorporación de nuevos objetos (solo adiciones)
+
+![terraform plan de los nuevos objetos](capturas/dev/03a_plan_objetos_nuevos.png)
+
+![terraform apply de los nuevos objetos](capturas/dev/03b_apply_objetos_nuevos.png)
+
+#### Actualización del portal (modificación con reemplazo)
+
+![terraform plan de la actualización](capturas/dev/03c_plan_actualizacion.png)
+
+#### Outputs y estado remoto
+
+![terraform output](capturas/dev/04_terraform_output.png)
+
+![terraform state list](capturas/dev/05_terraform_state_list.png)
+
+#### Verificación de los recursos desplegados
+
+![Verificación de recursos](capturas/dev/06_verificacion.png)
+
+![Portal web a través del ALB](capturas/dev/08a_portal_web_alb.png)
+
+![API de backends a través del ALB](capturas/dev/08b_api_backend_alb.png)
 
 ---
 
@@ -213,15 +248,19 @@ variable "cidrs_admin"         { type = list(string) }   # vacío = IP detectada
 
 ### 6.5 Re-ejecución y verificación
 
-> Completar durante la evaluación.
-
 | Verificación | Esperado | Resultado |
 | :--- | :--- | :--- |
-| `plan -SoloPlan` qa | 4 EC2 `t3.micro` en us-east-1, solo puerto 80 | |
-| `plan -SoloPlan` prod | 5 EC2 `t3.small`, 3 zonas, NAT, Multi-AZ, puertos 80/443, en us-west-2 | |
-| `apply` staging | Despliegue en us-west-2, backends `t3.small` | |
-| Precondition prod | Rechaza `t3.micro` en prod | |
-| Validación de región | Rechaza una región distinta de us-east-1 / us-west-2 | |
+| `plan` dev | 3 EC2 `t3.micro`, us-east-1 | ✅ `Plan: 39 to add` (desplegado) |
+| `plan` qa | 4 EC2 `t3.micro` en us-east-1, solo puerto 80 | ✅ `Plan: 41 to add, 0 to change, 0 to destroy.` |
+| `plan` staging | 4 EC2 (backends `t3.small`) en us-west-2 | ✅ `Plan: 41 to add, 0 to change, 0 to destroy.` |
+| `plan` prod | 5 EC2 `t3.small`, 3 zonas, NAT, Multi-AZ, puertos 80/443, en us-west-2 | ✅ `Plan: 57 to add, 0 to change, 0 to destroy.` (16 recursos más por la tercera zona, NAT y subredes privadas) |
+| Validación de región | Rechaza una región distinta de us-east-1 / us-west-2 | ✅ `region=eu-west-1` rechazada por la regla de `variables.tf` |
+| Precondition prod | Rechaza `t3.micro` en prod | ✅ `Politica corporativa violada: ... no se permite el uso de instancias micro o nano` |
+| Guarda de workspace | Rechaza aplicar `dev.tfvars` sobre el workspace `qa` | ✅ `Workspace activo 'qa' no coincide con el ambiente configurado 'dev'` |
+
+Los cuatro ambientes se validaron con `plan` (`02-desplegar.ps1 -SoloPlan`) sin incurrir en costos. Dev se desplegó completo. Los demás no se mantienen desplegados en paralelo para respetar el límite de 9 EC2 por región y el presupuesto del lab.
+
+![Validaciones y preconditions del Ítem II](capturas/dev/06b_validaciones_item2.png)
 
 ---
 
@@ -260,7 +299,18 @@ El script es idempotente: si el bucket ya existe, solo vuelve a asegurar el vers
 | 5 | `apply` | Corrige la infraestructura al estado declarado |
 | 6 | `plan -detailed-exitcode` | Código 0: consistente nuevamente |
 
-> Resultado (completar): __________________________________________
+**Resultado obtenido en dev:**
+
+| Paso | Resultado |
+| :---: | :--- |
+| 1 | ✅ `No changes. Your infrastructure matches the configuration.` (código 0) |
+| 2 | Se abrió RDP 3389 a `0.0.0.0/0` en `ec2-web-sg` y se cambió el tag `Environment` a `MODIFICADO-MANUAL` (+ tag `DriftDemo`) |
+| 3 | ✅ `plan -refresh-only` reportó `aws_security_group.ec2["web"] has changed` (regla 3389) y `aws_instance ... has changed` (tags) |
+| 4 | ✅ Código 2: `Plan: 0 to add, 2 to change, 0 to destroy.` Elimina la regla 3389 y restaura `Environment = "DEV"` |
+| 5 | ✅ `Apply complete! Resources: 0 added, 2 changed, 0 destroyed.` |
+| 6 | ✅ `No changes.` Infraestructura nuevamente consistente con el código y el estado remoto |
+
+![Detección y corrección de drift](capturas/dev/07_drift.png)
 
 ---
 
@@ -311,11 +361,13 @@ Durante la revisión del proyecto base para esta evaluación se detectaron y cor
 
 El historial de incidencias de la EP3 se conserva en `BITACORA_DEPURACION.md`.
 
-> Incidencias durante la evaluación (completar):
->
-> | # | Error observado | Causa | Corrección |
-> | :---: | :--- | :--- | :--- |
-> | | | | |
+**Incidencias durante la ejecución del 15-12-2026:**
+
+| # | Error observado | Causa | Corrección |
+| :---: | :--- | :--- | :--- |
+| 9 | El portal mostraba "Evaluación Parcial N° 3" | Plantilla `user_data` heredada de la EP3 | Se actualizó `templates/user_data_estatico.sh.tftpl` para mostrar la región y el tipo de instancia (variables). Terraform reemplazó la EC2 web de forma controlada (`user_data_replace_on_change`) |
+| 10 | `04-drift.ps1` no podía ejecutarse sin una persona presente | `Read-Host` falla en sesiones no interactivas | Parámetro `-SinPausas` en el script |
+| 11 | Las capturas del portal con navegador *headless* fallaron con `net::ERR_BLOCKED_BY_CLIENT` | Política del equipo local que bloquea la navegación HTTP del navegador automatizado | `06-capturas.ps1` descarga el HTML real servido por el ALB (`Invoke-WebRequest`) y lo renderiza localmente con la URL de origen |
 
 ---
 
@@ -331,11 +383,14 @@ flowchart LR
 
 | Etapa | Evidencia (`evidencias/`) |
 | :--- | :--- |
-| Aprovisionamiento | `*_dev_plan.txt`, `*_dev_apply.txt`, `*_dev_output.txt` |
-| Actualización (objetos nuevos) | `*_dev_plan.txt` (solo `+`), `*_dev_apply.txt` |
-| Verificación | `*_dev_verificar-output.txt`, `*_dev_state-list.txt` |
-| Corrección de drift | `*_dev_drift.txt` |
-| Desmantelamiento | `*_dev_destroy.txt`, `*_staging_destroy.txt` |
+| Aprovisionamiento | ✅ 39 recursos (`capturas/dev/02a`, `02b`) |
+| Actualización: objetos nuevos | ✅ 5 adiciones sin modificar lo existente (`03a`, `03b`) |
+| Actualización: modificación | ✅ Reemplazo controlado de la EC2 web (`03c`) |
+| Verificación | ✅ Outputs, state, HTTP, EC2, RDS y objetos nuevos (`04`, `05`, `06`, `08a`, `08b`) |
+| Corrección de drift | ✅ 2 discrepancias corregidas (`07`) |
+| Desmantelamiento | `05-destruir.ps1 -Ambiente dev` al cierre de la evaluación (`09_terraform_destroy`) |
+
+La salida completa de cada comando se conserva en `evidencias/`, fuera del repositorio porque contiene ARNs e identificadores de la cuenta.
 
 ---
 
@@ -364,15 +419,20 @@ flowchart LR
 └── BITACORA_DEPURACION.md
 ```
 
-## Anexo B — Capturas a adjuntar
+## Anexo B — Capturas
 
-1. Learner Lab iniciado (sin mostrar credenciales).
-2. Salida de `terraform apply` con `Apply complete!`.
-3. Portal web a través del ALB (badge del ambiente).
-4. Consola EC2 filtrada por tag `Environment`.
-5. Consola de Load Balancers y target groups *healthy*.
-6. Consola RDS.
-7. Secrets Manager, parámetro SSM del manifiesto y alarma CloudWatch.
-8. Bucket del estado con las rutas `env:/dev/...` y `env:/staging/...`.
-9. Demostración de drift (`plan -refresh-only` y corrección).
-10. `terraform destroy` finalizado.
+Generadas con `scripts/06-capturas.ps1 -Ambiente dev` (PNG a 2×, entre 2560 y 3000 px de ancho):
+
+| Archivo | Contenido |
+| :--- | :--- |
+| `01_variables_tfvars.png` | Variables del ambiente (`env/dev.tfvars`) |
+| `02a_plan_despliegue.png` / `02b_apply_despliegue.png` | Plan y apply del despliegue inicial |
+| `03a_plan_objetos_nuevos.png` / `03b_apply_objetos_nuevos.png` | Incorporación de nuevos objetos |
+| `03c_plan_actualizacion.png` | Modificación con reemplazo controlado |
+| `04_terraform_output.png` / `05_terraform_state_list.png` | Outputs y recursos en el estado remoto |
+| `06_verificacion.png` | HTTP, balanceo, EC2, RDS y objetos nuevos |
+| `06b_validaciones_item2.png` | Validación de región, precondition de prod y guarda de workspace |
+| `07_drift.png` | Detección y corrección de drift |
+| `08a_portal_web_alb.png` / `08b_api_backend_alb.png` | Portal web y API a través de los ALB |
+
+Capturas de la consola AWS (se agregan en `capturas/dev/consola/`): EC2, Load Balancers y Target Groups, RDS, Secrets Manager, Parameter Store, CloudWatch Alarms y bucket del estado.

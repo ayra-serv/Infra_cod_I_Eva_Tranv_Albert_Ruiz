@@ -31,7 +31,7 @@ retencion_backups_dias = 3
 conservar_datos        = true
 snapshot_restauracion  = null
 
-# Item I paso 5: cambiar a true para incorporar Secrets Manager + bucket S3
+# Item I paso 5: cambiar a true para incorporar Secrets Manager + SSM + alarma CloudWatch
 incorporar_objetos_nuevos = false
 
 tags_extra = { Evaluacion = "EFT", CentroCosto = "Calidad" }

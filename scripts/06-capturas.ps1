@@ -91,11 +91,16 @@ function Save-Captura {
     else { Write-Aviso "No se genero $Archivo.png" }
 }
 
-# Devuelve las lineas del archivo de evidencia mas reciente de un paso (o $null)
+# Devuelve las lineas del archivo de evidencia mas reciente de un paso (o $null).
+# Con -Contiene, elige el mas reciente cuyo contenido coincide con la expresion regular.
 function Get-Evidencia {
-    param([string]$Paso)
-    $f = Get-ChildItem (Join-Path $Global:RaizProyecto 'evidencias') -Filter "*_$Ambiente`_$Paso.txt" -ErrorAction SilentlyContinue |
-        Sort-Object Name | Select-Object -Last 1
+    param([string]$Paso, [string]$Contiene)
+    $archivos = Get-ChildItem (Join-Path $Global:RaizProyecto 'evidencias') -Filter "*_$Ambiente`_$Paso.txt" -ErrorAction SilentlyContinue |
+        Sort-Object Name
+    if ($Contiene) {
+        $archivos = $archivos | Where-Object { (Get-Content $_.FullName -Raw) -match $Contiene }
+    }
+    $f = $archivos | Select-Object -Last 1
     if (-not $f) { return $null }
     $texto = Protect-Texto (Get-Content $f.FullName -Raw)
     return , @($texto -split "`r?`n")
@@ -119,15 +124,20 @@ New-CapturaTexto -Titulo "env/$Ambiente.tfvars - variables del ambiente $($Ambie
 
 # 2. Salidas de Terraform
 $pasos = @(
-    @{ Paso = 'plan';             Archivo = '02_terraform_plan';        Titulo = 'terraform plan';               Inicio = 30; Final = 70 },
-    @{ Paso = 'apply';            Archivo = '03_terraform_apply';       Titulo = 'terraform apply';              Inicio = 0;  Final = 75 },
-    @{ Paso = 'output';           Archivo = '04_terraform_output';      Titulo = 'terraform output';             Inicio = 0;  Final = 0 },
-    @{ Paso = 'state-list';       Archivo = '05_terraform_state_list';  Titulo = 'terraform state list (backend S3)'; Inicio = 0; Final = 0 },
-    @{ Paso = 'drift';            Archivo = '07_drift';                 Titulo = 'Deteccion y correccion de drift'; Inicio = 60; Final = 140 },
-    @{ Paso = 'destroy';          Archivo = '09_terraform_destroy';     Titulo = 'terraform destroy';            Inicio = 0;  Final = 60 }
+    @{ Paso = 'plan';   Contiene = 'module\.vpc\.aws_vpc\.this\[0\] will be created';           Archivo = '02a_plan_despliegue';       Titulo = 'terraform plan (despliegue inicial)';            Inicio = 30; Final = 70 },
+    @{ Paso = 'apply';  Contiene = 'aws_db_instance\.this\[0\]: Creation complete';              Archivo = '02b_apply_despliegue';      Titulo = 'terraform apply (despliegue inicial)';           Inicio = 0;  Final = 75 },
+    @{ Paso = 'plan';   Contiene = 'aws_ssm_parameter\.manifiesto\[0\] will be created';         Archivo = '03a_plan_objetos_nuevos';   Titulo = 'terraform plan (incorporacion de nuevos objetos)'; Inicio = 0;  Final = 75 },
+    @{ Paso = 'apply';  Contiene = 'aws_ssm_parameter\.manifiesto\[0\]: Creation complete';      Archivo = '03b_apply_objetos_nuevos';  Titulo = 'terraform apply (incorporacion de nuevos objetos)'; Inicio = 0;  Final = 12 },
+    @{ Paso = 'plan';   Contiene = 'must be replaced';                                           Archivo = '03c_plan_actualizacion';    Titulo = 'terraform plan (actualizacion del portal)';      Inicio = 0;  Final = 60 },
+    @{ Paso = 'output';         Contiene = $null; Archivo = '04_terraform_output';     Titulo = 'terraform output';                   Inicio = 0;  Final = 0 },
+    @{ Paso = 'state-list';     Contiene = $null; Archivo = '05_terraform_state_list'; Titulo = 'terraform state list (backend S3)';  Inicio = 0;  Final = 0 },
+    @{ Paso = 'verificacion';   Contiene = $null; Archivo = '06_verificacion';         Titulo = 'Verificacion de recursos desplegados'; Inicio = 0; Final = 0 },
+    @{ Paso = 'validaciones-resumen'; Contiene = $null; Archivo = '06b_validaciones_item2'; Titulo = 'Validaciones y preconditions (region, politica prod, workspace)'; Inicio = 0; Final = 0 },
+    @{ Paso = 'drift';          Contiene = $null; Archivo = '07_drift';                Titulo = 'Deteccion y correccion de drift';    Inicio = 60; Final = 140 },
+    @{ Paso = 'destroy';        Contiene = $null; Archivo = '09_terraform_destroy';    Titulo = 'terraform destroy';                  Inicio = 0;  Final = 60 }
 )
 foreach ($p in $pasos) {
-    $lineas = Get-Evidencia $p.Paso
+    $lineas = Get-Evidencia -Paso $p.Paso -Contiene $p.Contiene
     if (-not $lineas) { Write-Aviso "Sin evidencia de '$($p.Paso)' para $Ambiente (se omite)"; continue }
     if ($p.Final -gt 0) { $lineas = Select-Fragmento -Lineas $lineas -Inicio $p.Inicio -Final $p.Final }
     New-CapturaTexto -Titulo "$($p.Titulo) - ambiente $($Ambiente.ToUpper())" `
@@ -141,8 +151,39 @@ if (-not $SinPortal) {
     $web = terraform output -raw url_alb_web 2>$null
     $api = terraform output -raw url_alb_api 2>$null
     if ($LASTEXITCODE -eq 0 -and $web -like 'http*') {
-        Save-Captura -Url $web -Ancho 1280 -Alto 900 -Archivo '06a_portal_web_alb'
-        Save-Captura -Url $api -Ancho 1100 -Alto 420 -Archivo '06b_api_backend_alb'
+        # El navegador headless puede tener bloqueada la navegacion HTTP externa
+        # (ERR_BLOCKED_BY_CLIENT). Se descarga el HTML real servido por el ALB y se
+        # renderiza localmente dentro de una barra que muestra la URL de origen.
+        $html = (Invoke-WebRequest -Uri $web -UseBasicParsing -TimeoutSec 20).Content
+        $rutaPortal = Join-Path $temporal 'portal.html'
+        [System.IO.File]::WriteAllText($rutaPortal, $html, (New-Object System.Text.UTF8Encoding($false)))
+        $marco = @"
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+body{margin:0;font-family:'Segoe UI',sans-serif;background:#dee1e6}
+.barra{display:flex;align-items:center;gap:10px;padding:10px 16px;background:#dee1e6}
+.url{flex:1;background:#fff;border-radius:16px;padding:7px 16px;font-size:14px;color:#202124}
+.punto{width:12px;height:12px;border-radius:50%;display:inline-block}
+iframe{border:0;width:100%;height:calc(100vh - 52px);background:#fff;display:block}
+</style></head><body>
+<div class="barra"><span class="punto" style="background:#ff5f57"></span><span class="punto" style="background:#febc2e"></span><span class="punto" style="background:#28c840"></span>
+<div class="url">&#128274;&#xFE0E; $web</div></div>
+<iframe src="portal.html"></iframe></body></html>
+"@
+        $rutaMarco = Join-Path $temporal 'portal_marco.html'
+        [System.IO.File]::WriteAllText($rutaMarco, $marco, (New-Object System.Text.UTF8Encoding($false)))
+        Save-Captura -Url ("file:///" + $rutaMarco.Replace('\', '/')) -Ancho 1280 -Alto 980 -Archivo '08a_portal_web_alb'
+
+        # API: varias llamadas seguidas para evidenciar el balanceo entre backends
+        $lineasApi = @("> Invoke-WebRequest $api   (6 solicitudes consecutivas al ALB API)", '')
+        1..6 | ForEach-Object {
+            $r = Invoke-WebRequest -Uri $api -UseBasicParsing -TimeoutSec 20
+            $j = $r.Content | ConvertFrom-Json
+            $lineasApi += ("# Solicitud {0}: HTTP {1} -> {2} ({3})" -f $_, $r.StatusCode, $j.instance_id, $j.availability_zone)
+            $lineasApi += ($r.Content.Trim() -split "`r?`n")
+            $lineasApi += ''
+        }
+        New-CapturaTexto -Titulo "Respuesta del ALB API - balanceo entre backends ($($Ambiente.ToUpper()))" `
+            -Subtitulo $api -Lineas $lineasApi -Archivo '08b_api_backend_alb'
     } else {
         Write-Aviso 'El ambiente no esta desplegado: se omiten las capturas del portal'
     }

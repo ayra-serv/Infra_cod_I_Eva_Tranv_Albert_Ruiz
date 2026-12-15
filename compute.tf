@@ -20,6 +20,8 @@ module "servidor_estatico" {
     proyecto_nombre     = title(var.proyecto)
     integrantes_nombres = local.integrantes_web
     asignatura          = "AUY1103 - Infraestructura como Codigo I"
+    region              = var.region
+    tipo_instancia      = var.tipos_instancia.web
   })
 
   tags = {
