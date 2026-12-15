@@ -77,7 +77,9 @@ pre{margin:0;padding:18px 22px;color:#c9d1d9;font-size:15px;line-height:20px;whi
     $rutaHtml = Join-Path $temporal ($Archivo + '.html')
     [System.IO.File]::WriteAllText($rutaHtml, $html.ToString(), (New-Object System.Text.UTF8Encoding($false)))
     $alto = [Math]::Max(300, 110 + ($Lineas.Count * 20) + 40)
-    Save-Captura -Url ("file:///" + $rutaHtml.Replace('\', '/')) -Ancho 1500 -Alto $alto -Archivo $Archivo
+    $maxLen = ($Lineas | Measure-Object -Property Length -Maximum).Maximum
+    $ancho = [int][Math]::Max(1500, [Math]::Min(2400, $maxLen * 8.4 + 70))
+    Save-Captura -Url ("file:///" + $rutaHtml.Replace('\', '/')) -Ancho $ancho -Alto $alto -Archivo $Archivo
 }
 
 function Save-Captura {
@@ -134,7 +136,9 @@ $pasos = @(
     @{ Paso = 'verificacion';   Contiene = $null; Archivo = '06_verificacion';         Titulo = 'Verificacion de recursos desplegados'; Inicio = 0; Final = 0 },
     @{ Paso = 'validaciones-resumen'; Contiene = $null; Archivo = '06b_validaciones_item2'; Titulo = 'Validaciones y preconditions (region, politica prod, workspace)'; Inicio = 0; Final = 0 },
     @{ Paso = 'drift';          Contiene = $null; Archivo = '07_drift';                Titulo = 'Deteccion y correccion de drift';    Inicio = 60; Final = 140 },
-    @{ Paso = 'destroy';        Contiene = $null; Archivo = '09_terraform_destroy';    Titulo = 'terraform destroy';                  Inicio = 0;  Final = 60 }
+    @{ Paso = 'status-terraform'; Contiene = $null; Archivo = '09a_status_terraform';  Titulo = 'Status del despliegue: estado de Terraform';  Inicio = 0; Final = 0 },
+    @{ Paso = 'status-aws';     Contiene = $null; Archivo = '09b_status_recursos_aws'; Titulo = 'Status del despliegue: recursos en AWS gestionados por Terraform y cronologia de comandos'; Inicio = 0; Final = 0 },
+    @{ Paso = 'destroy';        Contiene = $null; Archivo = '10_terraform_destroy';    Titulo = 'terraform destroy';                  Inicio = 0;  Final = 60 }
 )
 foreach ($p in $pasos) {
     $lineas = Get-Evidencia -Paso $p.Paso -Contiene $p.Contiene

@@ -108,6 +108,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 | `04-drift.ps1 -Ambiente X [-SinPausas]` | Demostración guiada de drift y su corrección |
 | `05-destruir.ps1 -Ambiente X` | `destroy`. En prod, primero desactiva `deletion_protection` de forma controlada |
 | `06-capturas.ps1 -Ambiente X` | Capturas PNG en alta resolución (2×) de variables, plan, apply, outputs, state, verificación, drift y portal, con el Account ID y la IP enmascarados → `capturas/<ambiente>/` |
+| `07-status.ps1 -Ambiente X` | Status del despliegue: versión, backend, workspaces, estado remoto, `state list`, `plan` sin cambios, outputs, recursos en AWS etiquetados por Terraform y cronología de comandos (después: `06-capturas.ps1`) |
 
 Toda la salida queda en `evidencias/` (excluida de Git porque contiene ARNs e IDs de la cuenta).
 

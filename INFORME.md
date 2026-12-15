@@ -204,6 +204,26 @@ Capturas tomadas desde la consola del Learner Lab (`us-east-1`) a resolución na
 
 ![Consola S3: estado remoto del workspace dev](capturas/dev/consola/08_s3_estado_remoto_dev.png)
 
+### 5.6 Status de comandos: evidencia de que el despliegue se hizo con Terraform
+
+`scripts/07-status.ps1 -Ambiente dev` reúne en una sola ejecución la evidencia de que la infraestructura fue desplegada por Terraform y sigue administrada por Terraform:
+
+| Comando | Qué demuestra | Resultado en dev |
+| :--- | :--- | :--- |
+| `terraform version` | Versión de Terraform y providers usados | Terraform v1.15.8, AWS v6.73.0, random v3.9.1, http v3.6.3 |
+| `Get-Content backend.hcl` | Backend remoto configurado | S3 `auy1103-tfstate-eaa3ed8e`, cifrado y con `use_lockfile` |
+| `terraform workspace list` | Un estado por ambiente | `default`, `* dev`, `prod`, `qa`, `staging` |
+| `terraform state pull` | El estado remoto existe y registra los cambios | `serial 9` (cada apply lo incrementa), 36 bloques / 44 instancias de recurso, 3 módulos |
+| `terraform state list` | Recursos que Terraform administra | **48** (44 recursos + 4 data sources) |
+| `terraform plan -detailed-exitcode` | La nube coincide exactamente con el código | `No changes`, **código de salida 0** |
+| `terraform output` | Valores exportados por el despliegue | URLs de los ALB, IDs de EC2, endpoint de RDS, objetos nuevos |
+| `aws resourcegroupstaggingapi get-resources` (tag `GestionadoPor=Terraform`) | Los recursos en AWS llevan la etiqueta que Terraform aplica con `default_tags` | **35 recursos** existentes: EC2 22, ELB 6, RDS 3, Secrets Manager 1, SSM 1, SNS 1, CloudWatch 1 |
+| Cronología de `evidencias/` | Secuencia real de comandos ejecutados | validate → plan (39) → apply (39) → plan (5) → apply (5) → drift (2 changed) → plan/apply de reemplazo (2/2) → validaciones (3 rechazos) |
+
+![Status de Terraform](capturas/dev/09a_status_terraform.png)
+
+![Recursos en AWS gestionados por Terraform y cronología de comandos](capturas/dev/09b_status_recursos_aws.png)
+
 ---
 
 ## 6. Ítem II — Modificación y optimización del script
