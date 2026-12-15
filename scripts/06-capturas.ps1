@@ -112,7 +112,14 @@ function Select-Fragmento {
     param([string[]]$Lineas, [int]$Inicio, [int]$Final)
     if ($Lineas.Count -le ($Inicio + $Final + 5)) { return $Lineas }
     $omitidas = $Lineas.Count - $Inicio - $Final
-    return @($Lineas[0..($Inicio - 1)]) + @('', "   ... ($omitidas lineas omitidas; salida completa en evidencias\) ...", '') + @($Lineas[($Lineas.Count - $Final)..($Lineas.Count - 1)])
+    # Ojo: en PowerShell 0..-1 devuelve el primer y el ultimo elemento; con Inicio = 0 la cabecera va vacia
+    $cabecera = if ($Inicio -gt 0) { @($Lineas[0..($Inicio - 1)]) } else { @() }
+    $cola = @($Lineas[($Lineas.Count - $Final)..($Lineas.Count - 1)])
+    # Las lineas de resumen del tramo omitido (ej. "Plan: 0 to add, 0 to change, 44 to destroy") se conservan
+    $resumen = @($Lineas[$Inicio..($Lineas.Count - $Final - 1)] | Where-Object { $_ -match '^(Plan:|> )' })
+    $nota = @("   ... ($omitidas lineas omitidas; salida completa en evidencias\) ...")
+    if ($resumen.Count) { $nota += $resumen + @("   ...") }
+    return $cabecera + $nota + @('') + $cola
 }
 
 Write-Paso "Capturas en alta resolucion ($Ambiente, escala ${Escala}x) -> capturas\$Ambiente"
@@ -138,7 +145,8 @@ $pasos = @(
     @{ Paso = 'drift';          Contiene = $null; Archivo = '07_drift';                Titulo = 'Deteccion y correccion de drift';    Inicio = 60; Final = 140 },
     @{ Paso = 'status-terraform'; Contiene = $null; Archivo = '09a_status_terraform';  Titulo = 'Status del despliegue: estado de Terraform';  Inicio = 0; Final = 0 },
     @{ Paso = 'status-aws';     Contiene = $null; Archivo = '09b_status_recursos_aws'; Titulo = 'Status del despliegue: recursos en AWS gestionados por Terraform y cronologia de comandos'; Inicio = 0; Final = 0 },
-    @{ Paso = 'destroy';        Contiene = $null; Archivo = '10_terraform_destroy';    Titulo = 'terraform destroy';                  Inicio = 0;  Final = 60 }
+    @{ Paso = 'destroy';        Contiene = $null; Archivo = '10a_terraform_destroy';   Titulo = 'terraform destroy (cierre del ciclo de vida)'; Inicio = 0;  Final = 60 },
+    @{ Paso = 'post-destroy';   Contiene = $null; Archivo = '10b_verificacion_post_destroy'; Titulo = 'Verificacion posterior al destroy: estado vacio y AWS sin recursos'; Inicio = 0; Final = 0 }
 )
 foreach ($p in $pasos) {
     $lineas = Get-Evidencia -Paso $p.Paso -Contiene $p.Contiene

@@ -419,6 +419,7 @@ El historial de incidencias de la EP3 se conserva en `BITACORA_DEPURACION.md`.
 | 9 | El portal mostraba "Evaluación Parcial N° 3" | Plantilla `user_data` heredada de la EP3 | Se actualizó `templates/user_data_estatico.sh.tftpl` para mostrar la región y el tipo de instancia (variables). Terraform reemplazó la EC2 web de forma controlada (`user_data_replace_on_change`) |
 | 10 | `04-drift.ps1` no podía ejecutarse sin una persona presente | `Read-Host` falla en sesiones no interactivas | Parámetro `-SinPausas` en el script |
 | 11 | Las capturas del portal con navegador *headless* fallaron con `net::ERR_BLOCKED_BY_CLIENT` | Política del equipo local que bloquea la navegación HTTP del navegador automatizado | `06-capturas.ps1` descarga el HTML real servido por el ALB (`Invoke-WebRequest`) y lo renderiza localmente con la URL de origen |
+| 12 | Algunas capturas recortadas mostraban una línea suelta antes del texto omitido | En PowerShell el rango `0..-1` devuelve el primer y el último elemento, no un arreglo vacío | La cabecera queda vacía cuando el inicio es 0, se conserva la línea `Plan:` del tramo omitido y se regeneraron todas las capturas |
 
 ---
 
@@ -439,9 +440,26 @@ flowchart LR
 | Actualización: modificación | ✅ Reemplazo controlado de la EC2 web (`03c`) |
 | Verificación | ✅ Outputs, state, HTTP, EC2, RDS y objetos nuevos (`04`, `05`, `06`, `08a`, `08b`) y consola AWS (`consola/01` a `08`) |
 | Corrección de drift | ✅ 2 discrepancias corregidas (`07`) |
-| Desmantelamiento | `05-destruir.ps1 -Ambiente dev` al cierre de la evaluación (`09_terraform_destroy`) |
+| Status de comandos | ✅ Estado remoto con 44 recursos, `plan` sin cambios y 35 recursos en AWS con `GestionadoPor=Terraform` (`09a`, `09b`) |
+| Desmantelamiento | ✅ `Plan: 0 to add, 0 to change, 44 to destroy` → `Destroy complete! Resources: 44 destroyed.` (RDS: 1 min 53 s). Estado vacío y 0 recursos en AWS (`10a`, `10b`) |
 
 La salida completa de cada comando se conserva en `evidencias/`, fuera del repositorio porque contiene ARNs e identificadores de la cuenta.
+
+### Cierre del ciclo de vida: `terraform destroy`
+
+Se ejecutó `05-destruir.ps1 -Ambiente dev` a las 20:24 del 15-12-2026:
+
+| Verificación posterior | Resultado |
+| :--- | :--- |
+| `terraform state list` | Vacío: Terraform ya no administra recursos en dev |
+| `terraform plan -destroy` | `No changes. No objects need to be destroyed.` |
+| EC2, ALB, RDS, VPC, Secrets Manager, SSM, CloudWatch y SNS | **0** en `us-east-1` y 0 EC2 en `us-west-2` |
+| Snapshots manuales de RDS | 0 (dev usa `conservar_datos = false`) |
+| Bucket del estado remoto | Se **conserva a propósito**, versionado, para la evaluación en clase |
+
+![terraform destroy](capturas/dev/10a_terraform_destroy.png)
+
+![Verificación posterior al destroy](capturas/dev/10b_verificacion_post_destroy.png)
 
 ---
 
@@ -485,5 +503,7 @@ Generadas con `scripts/06-capturas.ps1 -Ambiente dev` (PNG a 2×, entre 2560 y 3
 | `06b_validaciones_item2.png` | Validación de región, precondition de prod y guarda de workspace |
 | `07_drift.png` | Detección y corrección de drift |
 | `08a_portal_web_alb.png` / `08b_api_backend_alb.png` | Portal web y API a través de los ALB |
+| `09a_status_terraform.png` / `09b_status_recursos_aws.png` | Status de comandos: estado de Terraform, recursos en AWS gestionados por Terraform y cronología |
+| `10a_terraform_destroy.png` / `10b_verificacion_post_destroy.png` | `terraform destroy` y verificación de que no quedan recursos |
 
 Capturas de la consola AWS en `capturas/dev/consola/` (2880 px de ancho, ID de cuenta y usuario enmascarados): `01_ec2_instancias`, `02_load_balancers`, `03_target_group_api_healthy`, `04_rds_base_datos`, `05_secrets_manager`, `06_ssm_parameter_manifiesto`, `07_cloudwatch_alarma` y `08_s3_estado_remoto_dev`.

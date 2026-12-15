@@ -33,6 +33,6 @@ conservar_datos        = false
 snapshot_restauracion  = null
 
 # Item I paso 5: cambiar a true para incorporar Secrets Manager + SSM + alarma CloudWatch
-incorporar_objetos_nuevos = true
+incorporar_objetos_nuevos = false
 
 tags_extra = { Evaluacion = "EFT", CentroCosto = "Desarrollo" }
