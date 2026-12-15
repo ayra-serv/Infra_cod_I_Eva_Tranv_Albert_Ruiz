@@ -61,9 +61,10 @@ $incorporados = Get-ValorTfvars -Ambiente $Ambiente -Clave 'incorporar_objetos_n
 if ($incorporados -eq 'true') {
     $objetos = terraform output -json objetos_nuevos | ConvertFrom-Json
     aws secretsmanager describe-secret --region $region --secret-id $objetos.secreto_bd --query '{Nombre:Name,Creado:CreatedDate}' --output table
-    Write-Host '  Manifiesto del despliegue en S3:'
-    aws s3 cp $objetos.manifiesto - --region $region
-    Write-Host ''
+    Write-Host '  Manifiesto del despliegue en SSM Parameter Store:'
+    aws ssm get-parameter --region $region --name $objetos.manifiesto --query 'Parameter.Value' --output text
+    aws cloudwatch describe-alarms --region $region --alarm-names $objetos.alarma `
+        --query 'MetricAlarms[].{Alarma:AlarmName,Estado:StateValue,Metrica:MetricName}' --output table
 } else {
     Write-Aviso "incorporar_objetos_nuevos = false en env\$Ambiente.tfvars (cambielo a true y vuelva a ejecutar 02-desplegar.ps1)"
 }

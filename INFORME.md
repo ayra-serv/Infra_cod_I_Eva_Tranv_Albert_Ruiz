@@ -18,7 +18,7 @@ Este informe documenta la ejecución y la optimización del proyecto Terraform d
 
 Sobre esa base se implementó lo siguiente:
 
-- **Ítem I:** ejecución completa del script, incorporación de nuevos objetos (Secrets Manager y S3) y verificación de los recursos.
+- **Ítem I:** ejecución completa del script, incorporación de nuevos objetos (Secrets Manager, SSM Parameter Store y alarma CloudWatch con SNS) y verificación de los recursos.
 - **Ítem II:** tamaños de instancia parametrizados, cuatro ambientes (dev, qa, staging y prod), región parametrizada por ambiente y políticas de seguridad parametrizadas.
 - **Gestión del estado:** backend remoto en S3 con versionado, cifrado y bloqueo, más un procedimiento reproducible de detección y corrección de drift.
 - **Automatización:** scripts PowerShell que ejecutan el ciclo de vida completo (init → plan → apply → verificación → destroy) y guardan evidencia de cada paso.
@@ -52,7 +52,7 @@ flowchart TD
         NAT["NAT Gateway (solo prod)"]
     end
     RDS -.-> SM["Secrets Manager: credenciales BD"]
-    S3App["S3 app + manifiesto.json"]
+    SSM["SSM Parameter: manifiesto"]
     State[("S3 tfstate: versionado, cifrado, lockfile")]
 ```
 
@@ -63,8 +63,8 @@ flowchart TD
 | Cómputo | 1 EC2 web + N EC2 backend (Amazon Linux 2023, IMDSv2) | Módulo local `modules/servidor` reutilizado dos veces |
 | Balanceo | 2 Application Load Balancers, target groups, listeners | `alb.tf`, registro de backends con `for_each` |
 | Datos | RDS MySQL 8.0 con backups, snapshot final y protección de borrado | `database.tf` |
-| Objetos nuevos | Secreto de credenciales de la BD y bucket S3 de la aplicación | `nuevos_objetos.tf` |
-| Estado | Bucket S3 con versionado, cifrado y acceso público bloqueado | `bootstrap/` + `backend "s3"` |
+| Objetos nuevos | Secreto de credenciales de la BD, manifiesto en SSM Parameter Store, alarma CloudWatch + tópico SNS | `nuevos_objetos.tf` |
+| Estado | Bucket S3 con versionado, cifrado y acceso público bloqueado | `scripts/01-backend.ps1` + `backend "s3"` |
 
 ---
 
@@ -112,12 +112,15 @@ Antes de diseñar los cambios se revisó la documentación del Learner Lab. Cada
 
 ### 5.3 Incorporación de nuevos objetos
 
-Se agregaron dos objetos que aportan valor a la arquitectura y que funcionan dentro de las restricciones del lab:
+Se agregaron tres objetos que aportan valor a la arquitectura y que funcionan dentro de las restricciones del lab:
 
 1. **Secreto en AWS Secrets Manager** (`aws_secretsmanager_secret` + `_version`). Guarda host, puerto, base de datos, usuario y contraseña de RDS en formato JSON (`jsonencode()`). Antes, la contraseña solo existía en el output de Terraform. Se usa `recovery_window_in_days = 0` para permitir ciclos de destroy y apply en el lab sin conflictos de nombre.
-2. **Bucket S3 de la aplicación** con versionado, cifrado AES256 y bloqueo de acceso público. Contiene `manifiesto.json`, que describe el despliegue (ambiente, región, zonas, tamaños, URLs y reglas) y sirve como evidencia verificable.
+2. **Parámetro en SSM Parameter Store** (`/<prefijo>/manifiesto`). Contiene un manifiesto JSON del despliegue (ambiente, región, zonas, tamaños, URLs y reglas) que sirve como evidencia verificable con `aws ssm get-parameter`.
+3. **Monitoreo**: tópico SNS y alarma CloudWatch sobre `UnHealthyHostCount` del target group de la API. Avisa cuando un backend deja de responder a los health checks.
 
-Ambos se activan con la variable `incorporar_objetos_nuevos`. Así, el `plan` muestra solo adiciones (`+`), lo que demuestra que se incorporan sin modificar ni recrear los recursos existentes.
+> En el diseño original el manifiesto iba en un bucket S3. Se reemplazó por SSM porque el Learner Lab no permite administrar `aws_s3_bucket` con el provider AWS 6.x (incidencia 8).
+
+Todos se activan con la variable `incorporar_objetos_nuevos`. Así, el `plan` muestra solo adiciones (`+`), lo que demuestra que se incorporan sin modificar ni recrear los recursos existentes.
 
 ### 5.4 Resultados de la ejecución
 
@@ -133,7 +136,7 @@ Ambos se activan con la variable `incorporar_objetos_nuevos`. Así, el `plan` mu
 | EC2 en consola | 1 web + 2 backend, `t3.micro`, 2 zonas | |
 | RDS en consola | `db.t3.micro`, disponible, sin Multi-AZ | |
 | `plan` con objetos nuevos | Solo adiciones (`+`), 0 a cambiar, 0 a destruir | |
-| Secrets Manager y S3 | Secreto creado y `manifiesto.json` legible | |
+| Secrets Manager, SSM y CloudWatch | Secreto creado, manifiesto legible y alarma en estado OK | |
 
 ---
 
@@ -230,7 +233,7 @@ El estado se almacena en S3 en lugar de un archivo local. Esto evita perder el e
 
 | Característica | Implementación | Propósito |
 | :--- | :--- | :--- |
-| Bucket dedicado | `bootstrap/main.tf`, nombre con sufijo aleatorio | Nombre global único sin exponer el Account ID |
+| Bucket dedicado | `scripts/01-backend.ps1` (AWS CLI), nombre con sufijo aleatorio | Nombre global único sin exponer el Account ID |
 | Versionado | `aws_s3_bucket_versioning` | Recuperar versiones anteriores del estado |
 | Cifrado | SSE AES256 | El estado contiene contraseñas y ARNs |
 | Acceso público bloqueado | `aws_s3_bucket_public_access_block` | Evitar la exposición del estado |
@@ -238,7 +241,11 @@ El estado se almacena en S3 en lugar de un archivo local. Esto evita perder el e
 | Configuración parcial | `backend "s3" {}` + `backend.hcl` | El bloque backend no admite variables |
 | Aislamiento por ambiente | Workspaces → `env:/<amb>/plataforma/terraform.tfstate` | Un estado independiente por ambiente |
 
-El bucket se crea con un Terraform separado (`bootstrap/`) porque el backend no puede administrar el bucket que lo contiene. Esto resuelve el problema de dependencia circular del backend remoto.
+El bucket se crea fuera del proyecto con AWS CLI (`scripts/01-backend.ps1`), por dos razones:
+- El backend no puede administrar el bucket que lo contiene (dependencia circular).
+- En el Learner Lab, Terraform no puede administrar recursos `aws_s3_bucket` (incidencia 8).
+
+El script es idempotente: si el bucket ya existe, solo vuelve a asegurar el versionado, el cifrado y el bloqueo público.
 
 ### 7.2 Detección y corrección de discrepancias (IE2.3.2)
 
@@ -298,6 +305,7 @@ Durante la revisión del proyecto base para esta evaluación se detectaron y cor
 | 5 | `destroy` de prod imposible con `deletion_protection` | La protección de RDS bloquea el borrado y `prevent_destroy` no admite variables | Variable `forzar_desproteccion` aplicada de forma controlada por `05-destruir.ps1` |
 | 6 | Scripts `user_data` podían corromperse al clonar en Windows | Git convierte LF→CRLF y `bash` falla con `\r` | `.gitattributes` fuerza LF en `*.tftpl`, `*.tf` y `*.sh` |
 | 7 | Datos sensibles en evidencias de la EP3 | Una captura contenía credenciales de AWS y los documentos tenían RUT y Account ID | Evidencias excluidas del repositorio (`.gitignore`) y datos personales eliminados |
+| 8 | `apply` del bucket S3 falló con `AccessDenied` en `s3:GetBucketObjectLockConfiguration` | El mensaje indica *explicit deny in a service control policy*: una SCP del Learner Lab niega esa lectura, y el provider AWS 6.x la realiza después de crear cualquier `aws_s3_bucket`. El bucket sí se creó, pero Terraform no pudo leerlo. Se comprobó con AWS CLI que versionado, cifrado y bloqueo público sí están permitidos | Bucket del estado creado y configurado con AWS CLI en `01-backend.ps1` (reutilizando el ya creado). El objeto nuevo basado en S3 se reemplazó por SSM Parameter Store, y se agregó una alarma CloudWatch con SNS |
 
 **Técnicas utilizadas:** `terraform validate` y `fmt`, lectura de mensajes de `validation` y `precondition`, `plan -detailed-exitcode`, `plan -refresh-only`, `terraform console` para evaluar expresiones y `TF_LOG=DEBUG` para errores del provider.
 
@@ -344,10 +352,9 @@ flowchart LR
 ## Anexo A — Estructura del repositorio
 
 ```
-├── bootstrap/            # Bucket S3 del estado remoto
 ├── env/                  # dev.tfvars, qa.tfvars, staging.tfvars, prod.tfvars
 ├── modules/servidor/     # Módulo local de EC2
-├── scripts/              # 00..05 + levantar.ps1
+├── scripts/              # 00..06 + levantar.ps1 (01 crea el bucket del estado)
 ├── templates/            # user_data (templatefile)
 ├── versions.tf  variables.tf  locals.tf  data.tf
 ├── network.tf  compute.tf  alb.tf  database.tf
@@ -365,7 +372,7 @@ flowchart LR
 4. Consola EC2 filtrada por tag `Environment`.
 5. Consola de Load Balancers y target groups *healthy*.
 6. Consola RDS.
-7. Secrets Manager y bucket S3 con `manifiesto.json`.
+7. Secrets Manager, parámetro SSM del manifiesto y alarma CloudWatch.
 8. Bucket del estado con las rutas `env:/dev/...` y `env:/staging/...`.
 9. Demostración de drift (`plan -refresh-only` y corrección).
 10. `terraform destroy` finalizado.

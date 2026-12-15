@@ -96,8 +96,9 @@ output "objetos_nuevos" {
   description = "Objetos incorporados en el paso 5 del Ítem I"
   value = var.incorporar_objetos_nuevos ? {
     secreto_bd = try(aws_secretsmanager_secret.bd[0].name, "sin base de datos")
-    bucket_app = aws_s3_bucket.app[0].bucket
-    manifiesto = format("s3://%s/%s", aws_s3_bucket.app[0].bucket, aws_s3_object.manifiesto[0].key)
+    manifiesto = aws_ssm_parameter.manifiesto[0].name
+    alarma     = aws_cloudwatch_metric_alarm.backends_no_saludables[0].alarm_name
+    topico_sns = aws_sns_topic.alertas[0].name
   } : null
 }
 

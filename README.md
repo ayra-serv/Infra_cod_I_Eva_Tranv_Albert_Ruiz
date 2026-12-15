@@ -22,7 +22,7 @@ flowchart TD
         NAT["NAT Gateway (solo prod)"]
     end
     RDS -.->|"credenciales"| SM["Secrets Manager (objeto nuevo)"]
-    S3App["Bucket S3 app + manifiesto.json (objeto nuevo)"]
+    SSM["SSM Parameter Store: manifiesto (objeto nuevo)"]
     State[("Bucket S3 tfstate\nversionado + cifrado + lockfile")] -.->|"backend remoto"| VPC
 ```
 
@@ -36,10 +36,10 @@ flowchart TD
 | `compute.tf` | Instancias EC2 con el módulo local `modules/servidor` |
 | `alb.tf` | Dos Application Load Balancers, target groups y listeners |
 | `database.tf` | RDS MySQL con persistencia por snapshot |
-| `nuevos_objetos.tf` | **Objetos nuevos (Ítem I paso 5):** Secrets Manager + bucket S3 |
+| `nuevos_objetos.tf` | **Objetos nuevos (Ítem I paso 5):** Secrets Manager, SSM Parameter, alarma CloudWatch + SNS |
 | `outputs.tf` | URLs, IDs, tamaños, políticas aplicadas y resumen |
 | `env/*.tfvars` | **Un archivo por ambiente:** dev, qa, staging, prod |
-| `bootstrap/` | Crea el bucket S3 del estado remoto (una vez por cuenta) |
+| `backend.hcl` | Configuración parcial del backend S3 (bucket, key, región, lockfile) |
 | `scripts/` | Scripts PowerShell para levantar, verificar, demostrar drift y destruir |
 
 ---
@@ -52,9 +52,9 @@ flowchart TD
 | **Cuatro ambientes: dev, qa, staging, prod** | `validation` de `environment`, mapa `local.politicas_ambiente` y archivo `env/staging.tfvars`. Cada ambiente usa su **workspace** y su propio estado en el backend. Precondition: workspace = ambiente. |
 | **Parametrizar regiones** | `region` por tfvars: dev y qa en `us-east-1`, staging y prod en `us-west-2`. La AMI y las zonas se resuelven por región con data sources. |
 | **Parametrizar políticas de seguridad** | `reglas_ingreso_publico` (`list(object)` con puerto, protocolo y CIDR validados con `cidrhost()`), `habilitar_ssh_admin` y `cidrs_admin`. Los Security Groups repetidos se refactorizaron a `for_each` (web/api) con bloques `dynamic`. |
-| **Backend remoto (IE2.3.1)** | Bucket S3 creado por `bootstrap/` con versionado, cifrado AES256 y bloqueo público. Bloqueo de estado nativo con `use_lockfile = true` (Terraform >= 1.10). |
+| **Backend remoto (IE2.3.1)** | Bucket S3 creado por `scripts/01-backend.ps1` (AWS CLI) con versionado, cifrado AES256 y bloqueo público. Bloqueo de estado nativo con `use_lockfile = true` (Terraform >= 1.10). |
 | **Corrección de discrepancias (IE2.3.2)** | `scripts/04-drift.ps1`: cambio manual, `plan -refresh-only`, `apply` de corrección y plan final limpio. |
-| **Nuevos objetos (Ítem I paso 5)** | `incorporar_objetos_nuevos = true` agrega el secreto de la BD (`jsonencode()`) y un bucket S3 privado con `manifiesto.json`. Ninguno crea roles IAM, que el lab no permite. |
+| **Nuevos objetos (Ítem I paso 5)** | `incorporar_objetos_nuevos = true` agrega el secreto de la BD (`jsonencode()`), el manifiesto del despliegue en SSM Parameter Store y una alarma CloudWatch de backends no saludables con tópico SNS. Ninguno crea roles IAM ni `aws_s3_bucket`, porque el lab no los permite (ver la incidencia 8 en INFORME.md). |
 
 ### Matriz por ambiente
 
@@ -152,7 +152,7 @@ El módulo local `modules/servidor` encapsula la creación homogénea de EC2 (IM
 | Cadenas | `format`, `lower`, `upper`, `title`, `replace`, `trimspace`, `substr`, `join`, `chomp` | Prefijos, nombres de 32 caracteres en ALB y TG, tags, IP del ejecutor |
 | Colecciones | `merge`, `lookup`, `contains`, `slice`, `sort`, `element`, `toset`, `length`, `distinct`, `flatten`, `coalescelist`, `alltrue`, `anytrue`, `range` | Tags, política por ambiente, zonas válidas, validaciones, reglas SSH |
 | Red | `cidrsubnet`, `cidrhost`, `cidrnetmask` | Subredes, validación de CIDR, máscara de red |
-| Codificación y archivos | `templatefile`, `jsonencode` | `user_data`, secreto de la BD y manifiesto S3 |
+| Codificación y archivos | `templatefile`, `jsonencode` | `user_data`, secreto de la BD y manifiesto SSM |
 | Validación | `can`, `regex`, `try` | Validaciones de variables, preconditions, accesos seguros |
 
 Expresiones condicionales: NAT, Multi-AZ y protección de borrado por ambiente; recursos con `count` (RDS y objetos nuevos); bloques `dynamic` filtrados (SSH); `for` con `if` (zonas válidas).

@@ -2,12 +2,11 @@
 # NUEVOS OBJETOS (ÍTEM I - PASO 5) - EVALUACIÓN FINAL TRANSVERSAL (AUY1103)
 # ------------------------------------------------------------------------------
 # Se activan con incorporar_objetos_nuevos = true en env/<ambiente>.tfvars.
-# Ninguno requiere crear roles IAM (restricción del Learner Lab).
-#   1. Secreto en Secrets Manager con las credenciales de la base de datos RDS:
-#      la contraseña deja de vivir solo en el output/estado y queda disponible
-#      para las aplicaciones de forma centralizada.
-#   2. Bucket S3 privado de la aplicación (versionado + cifrado) con un
-#      manifiesto JSON que describe el despliegue del ambiente.
+# Ninguno requiere crear roles IAM ni recursos aws_s3_bucket (restricciones del
+# Learner Lab: ver INFORME.md, incidencia 8).
+#   1. Secrets Manager: credenciales de la base de datos RDS.
+#   2. SSM Parameter Store: manifiesto JSON del despliegue del ambiente.
+#   3. Monitoreo: tópico SNS + alarma CloudWatch de backends no saludables.
 # ==============================================================================
 
 locals {
@@ -48,57 +47,16 @@ resource "aws_secretsmanager_secret_version" "bd" {
 }
 
 # ------------------------------------------------------------------------------
-# 2. Bucket S3 privado de la aplicación
+# 2. SSM Parameter Store: manifiesto del despliegue generado con jsonencode()
+#    Verificable con: aws ssm get-parameter --name /<prefijo>/manifiesto
 # ------------------------------------------------------------------------------
-resource "aws_s3_bucket" "app" {
+resource "aws_ssm_parameter" "manifiesto" {
   count = var.incorporar_objetos_nuevos ? 1 : 0
 
-  # Nombre global único, en minúsculas y <= 63 caracteres
-  bucket        = substr(lower(format("%s-app-%s", local.prefijo, random_id.sufijo_app.hex)), 0, 63)
-  force_destroy = true # Permite el destroy del ambiente aunque el bucket tenga objetos
-
-  tags = merge(local.tags_comunes, { Rol = "AlmacenamientoApp" })
-}
-
-resource "aws_s3_bucket_versioning" "app" {
-  count  = var.incorporar_objetos_nuevos ? 1 : 0
-  bucket = aws_s3_bucket.app[0].id
-
-  versioning_configuration {
-    status = "Enabled"
-  }
-}
-
-resource "aws_s3_bucket_server_side_encryption_configuration" "app" {
-  count  = var.incorporar_objetos_nuevos ? 1 : 0
-  bucket = aws_s3_bucket.app[0].id
-
-  rule {
-    apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
-    }
-  }
-}
-
-resource "aws_s3_bucket_public_access_block" "app" {
-  count  = var.incorporar_objetos_nuevos ? 1 : 0
-  bucket = aws_s3_bucket.app[0].id
-
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
-}
-
-# Manifiesto del despliegue generado con jsonencode(): sirve como evidencia
-# verificable del ambiente (aws s3 cp s3://<bucket>/manifiesto.json -)
-resource "aws_s3_object" "manifiesto" {
-  count = var.incorporar_objetos_nuevos ? 1 : 0
-
-  bucket       = aws_s3_bucket.app[0].id
-  key          = "manifiesto.json"
-  content_type = "application/json"
-  content = jsonencode({
+  name        = "/${local.prefijo}/manifiesto"
+  description = "Manifiesto del despliegue del ambiente ${upper(var.environment)}"
+  type        = "String"
+  value = jsonencode({
     ambiente          = var.environment
     region            = var.region
     zonas             = local.azs_seleccionadas
@@ -109,5 +67,40 @@ resource "aws_s3_object" "manifiesto" {
     reglas_publicas   = [for r in var.reglas_ingreso_publico : format("%s/%d", r.protocolo, r.puerto)]
   })
 
-  depends_on = [aws_s3_bucket_public_access_block.app]
+  tags = merge(local.tags_comunes, { Rol = "ManifiestoDespliegue" })
+}
+
+# ------------------------------------------------------------------------------
+# 3. Monitoreo: alarma cuando algún backend del ALB API deja de estar saludable
+# ------------------------------------------------------------------------------
+resource "aws_sns_topic" "alertas" {
+  count = var.incorporar_objetos_nuevos ? 1 : 0
+
+  name = "${local.prefijo}-alertas"
+  tags = merge(local.tags_comunes, { Rol = "Alertas" })
+}
+
+resource "aws_cloudwatch_metric_alarm" "backends_no_saludables" {
+  count = var.incorporar_objetos_nuevos ? 1 : 0
+
+  alarm_name          = "${local.prefijo}-api-backends-no-saludables"
+  alarm_description   = "Hay instancias backend no saludables en el Target Group del ALB API (${upper(var.environment)})"
+  namespace           = "AWS/ApplicationELB"
+  metric_name         = "UnHealthyHostCount"
+  statistic           = "Maximum"
+  period              = 60
+  evaluation_periods  = 2
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+
+  dimensions = {
+    LoadBalancer = aws_lb.api.arn_suffix
+    TargetGroup  = aws_lb_target_group.api.arn_suffix
+  }
+
+  alarm_actions = [aws_sns_topic.alertas[0].arn]
+  ok_actions    = [aws_sns_topic.alertas[0].arn]
+
+  tags = merge(local.tags_comunes, { Rol = "Monitoreo" })
 }
