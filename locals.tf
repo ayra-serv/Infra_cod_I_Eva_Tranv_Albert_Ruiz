@@ -1,10 +1,10 @@
 # ==============================================================================
-# LOCAL VALUES - EVALUACIÓN PARCIAL N° 3 (AUY1103)
+# LOCAL VALUES - EVALUACIÓN FINAL TRANSVERSAL (AUY1103)
 # ==============================================================================
 
 locals {
   # ----------------------------------------------------------------------------
-  # Etapa 2: Convención de nombres y cadenas estandarizadas
+  # Convención de nombres y cadenas estandarizadas
   # ----------------------------------------------------------------------------
   prefijo_crudo = format("%s-%s-%s", var.empresa, var.proyecto, var.environment)
   prefijo       = lower(replace(trimspace(local.prefijo_crudo), " ", "-"))
@@ -26,59 +26,55 @@ locals {
       Asignatura    = "AUY1103"
       GestionadoPor = "Terraform"
       Workspace     = terraform.workspace
+      Region        = var.region
     },
     var.tags_extra
   )
 
-  # Formato de nombres de integrantes para la página estática
+  # Formato de nombres de responsables para la página estática
   integrantes_web = title(join(" y ", var.integrantes))
 
   # ----------------------------------------------------------------------------
-  # Etapa 3: Parametrización condicional por ambiente (Matriz estándar)
+  # Políticas por ambiente (lo que NO es tamaño ni región, que vienen del tfvars)
   # ----------------------------------------------------------------------------
-  es_prod = var.environment == "prod"
-
-  # Mapa de configuración por ambiente
-  config = {
-    dev = {
-      backends_count        = 2
-      tipo_instancia        = "t3.micro"
-      backup_retention_days = 1
-    }
-    qa = {
-      backends_count        = 3
-      tipo_instancia        = "t3.micro"
-      backup_retention_days = 3
-    }
-    prod = {
-      backends_count        = 4
-      tipo_instancia        = "t3.small"
-      backup_retention_days = 7
-    }
+  politicas_ambiente = {
+    dev     = { multi_az = false, proteccion_borrado = false, nat_gateway = false }
+    qa      = { multi_az = false, proteccion_borrado = false, nat_gateway = false }
+    staging = { multi_az = false, proteccion_borrado = false, nat_gateway = false }
+    prod    = { multi_az = true, proteccion_borrado = true, nat_gateway = true }
   }
 
-  # Derivación de valores de la matriz mediante lookup() con valor por defecto
-  backends_count        = lookup(local.config[var.environment], "backends_count", 2)
-  tipo_instancia        = lookup(local.config[var.environment], "tipo_instancia", "t3.micro")
-  backup_retention_days = lookup(local.config[var.environment], "backup_retention_days", 1)
+  # lookup() con valor por defecto seguro (el ambiente más restrictivo sin costo extra)
+  politica = lookup(local.politicas_ambiente, var.environment, local.politicas_ambiente["staging"])
+
+  es_prod = var.environment == "prod"
+
+  # Tipos EC2 distintos a validar contra las zonas de disponibilidad (distinct + values)
+  tipos_ec2 = distinct([var.tipos_instancia.web, var.tipos_instancia.backend])
 
   # ----------------------------------------------------------------------------
   # Red: Cálculo de Zonas y Subredes mediante slice(), sort() y cidrsubnet()
   # ----------------------------------------------------------------------------
-  # Zonas filtradas válidas para t3 (evita us-east-1e en us-east-1)
+  # Zonas que ofrecen TODOS los tipos EC2 elegidos (ej. us-east-1e no ofrece t3)
   azs_validas = [
-    for az in data.aws_availability_zones.available.names :
-    az if contains(data.aws_ec2_instance_type_offerings.t3.locations, az)
+    for az in data.aws_availability_zones.available.names : az
+    if alltrue([for tipo, oferta in data.aws_ec2_instance_type_offerings.tipos : contains(oferta.locations, az)])
   ]
 
   # Selección exacta de zonas con slice() y sort()
   azs_seleccionadas = slice(sort(local.azs_validas), 0, var.cantidad_zonas)
 
-  # Generación dinámica de subredes públicas derivadas del CIDR de la VPC con cidrsubnet()
+  # Subredes públicas derivadas del CIDR de la VPC con cidrsubnet()
   subredes_publicas = [
     for i in range(var.cantidad_zonas) :
     cidrsubnet(var.vpc_cidr, 4, i)
   ]
+
+  # Subredes privadas solo cuando hay NAT Gateway (prod)
+  subredes_privadas = local.politica.nat_gateway ? [
+    for i in range(var.cantidad_zonas) :
+    cidrsubnet(var.vpc_cidr, 4, i + 4)
+  ] : []
 
   # Subredes de datos generadas sólo si var.crear_subred_datos es true
   subredes_datos = var.crear_subred_datos ? [
@@ -87,35 +83,28 @@ locals {
   ] : []
 
   # ----------------------------------------------------------------------------
-  # Reglas de Seguridad y Administración Condicional (dynamic for ... if)
+  # Seguridad: regla de administración SSH condicional
   # ----------------------------------------------------------------------------
-  cidr_estudiante = try(format("%s/32", chomp(data.http.ip_estudiante.response_body)), "0.0.0.0/0")
+  cidr_ejecutor = try(format("%s/32", chomp(data.http.ip_ejecutor.response_body)), "0.0.0.0/32")
 
-  reglas_seguridad = [
+  # Si no se entregan cidrs_admin se usa la IP pública detectada (coalescelist)
+  cidrs_ssh = coalescelist(var.cidrs_admin, [local.cidr_ejecutor])
+
+  reglas_admin = var.habilitar_ssh_admin ? [
     {
-      descripcion = "Acceso HTTP publico"
-      puerto      = 80
-      protocolo   = "tcp"
-      cidr_blocks = ["0.0.0.0/0"]
-      ambientes   = ["dev", "qa", "prod"]
-    },
-    {
-      descripcion = "Administracion SSH desde IP del estudiante"
+      descripcion = "Administracion SSH restringida"
       puerto      = 22
       protocolo   = "tcp"
-      cidr_blocks = [local.cidr_estudiante]
-      ambientes   = ["dev"] # Solo dev
+      cidr_blocks = local.cidrs_ssh
     }
-  ]
+  ] : []
 
   # ----------------------------------------------------------------------------
   # Parámetros condicionales de persistencia y protección de Base de Datos
   # ----------------------------------------------------------------------------
-  # Multi-AZ y Deletion Protection únicamente en producción (operadores ternarios)
-  rds_multi_az            = local.es_prod ? true : false
-  rds_deletion_protection = local.es_prod ? true : false
+  # La protección de borrado se puede levantar de forma controlada para destruir prod
+  rds_deletion_protection = local.politica.proteccion_borrado && !var.forzar_desproteccion
 
-  # Condición compuesta (||, !) para skip_final_snapshot
-  # En dev depende de var.conservar_datos; en qa y prod siempre se crea snapshot
-  rds_skip_final_snapshot = !(local.es_prod || var.environment == "qa" || var.conservar_datos)
+  # Snapshot final al destruir solo si el ambiente decide conservar datos
+  rds_skip_final_snapshot = !var.conservar_datos
 }

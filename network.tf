@@ -1,5 +1,5 @@
 # ==============================================================================
-# RED Y SEGURIDAD - EVALUACIÓN PARCIAL N° 3 (AUY1103)
+# RED Y SEGURIDAD - EVALUACIÓN FINAL TRANSVERSAL (AUY1103)
 # ==============================================================================
 
 # Guarda de precondiciones de infraestructura
@@ -13,8 +13,15 @@ resource "terraform_data" "guardas_validacion" {
     }
 
     precondition {
-      condition     = var.environment != "prod" || !can(regex("^t[23]\\.(nano|micro)$", local.tipo_instancia))
+      condition = !local.es_prod || !anytrue([
+        for t in local.tipos_ec2 : can(regex("^t[23]\\.(nano|micro)$", t))
+      ])
       error_message = "Politica corporativa violada: En el ambiente de produccion (prod) no se permite el uso de instancias micro o nano."
+    }
+
+    precondition {
+      condition     = length(local.azs_validas) >= var.cantidad_zonas
+      error_message = "La region ${var.region} no tiene ${var.cantidad_zonas} zonas que ofrezcan los tipos ${join(", ", local.tipos_ec2)}."
     }
   }
 }
@@ -31,41 +38,43 @@ module "vpc" {
 
   azs              = local.azs_seleccionadas
   public_subnets   = local.subredes_publicas
-  private_subnets  = local.es_prod ? [for i in range(var.cantidad_zonas) : cidrsubnet(var.vpc_cidr, 4, i + 4)] : []
+  private_subnets  = local.subredes_privadas
   database_subnets = local.subredes_datos
 
   create_database_subnet_group       = var.crear_subred_datos
   database_subnet_group_name         = "${local.prefijo}-db-subnets"
   create_database_subnet_route_table = var.crear_subred_datos
 
-  # NAT Gateway condicional: solo activo en produccion (uno solo)
-  enable_nat_gateway     = local.es_prod
+  # NAT Gateway condicional según la política del ambiente (solo prod, uno solo)
+  enable_nat_gateway     = local.politica.nat_gateway
   single_nat_gateway     = true
   one_nat_gateway_per_az = false
 
-  enable_dns_hostnames = true
-  enable_dns_support   = true
+  enable_dns_hostnames    = true
+  enable_dns_support      = true
   map_public_ip_on_launch = true
 
   tags = local.tags_comunes
 }
 
 # ------------------------------------------------------------------------------
-# Security Groups: ALB Sitio Web y ALB Backends API
+# Security Groups de los ALB: política pública parametrizada (var.reglas_ingreso_publico)
 # ------------------------------------------------------------------------------
-resource "aws_security_group" "alb_web" {
-  name        = "${local.prefijo}-alb-web-sg"
-  description = "Trafico HTTP publico hacia ALB de Sitio Web"
+resource "aws_security_group" "alb" {
+  for_each = toset(["web", "api"])
+
+  name        = "${local.prefijo}-alb-${each.key}-sg"
+  description = "Politica de ingreso publico parametrizada hacia ALB ${upper(each.key)}"
   vpc_id      = module.vpc.vpc_id
 
   dynamic "ingress" {
-    for_each = toset(var.puertos_publicos)
+    for_each = var.reglas_ingreso_publico
     content {
-      description = "Acceso HTTP publico puerto ${ingress.value}"
-      from_port   = ingress.value
-      to_port     = ingress.value
-      protocol    = "tcp"
-      cidr_blocks = ["0.0.0.0/0"]
+      description = ingress.value.descripcion
+      from_port   = ingress.value.puerto
+      to_port     = ingress.value.puerto
+      protocol    = ingress.value.protocolo
+      cidr_blocks = ingress.value.cidr_blocks
     }
   }
 
@@ -77,59 +86,30 @@ resource "aws_security_group" "alb_web" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 
-  tags = local.tags_comunes
-}
-
-resource "aws_security_group" "alb_api" {
-  name        = "${local.prefijo}-alb-api-sg"
-  description = "Trafico HTTP publico hacia ALB de Backends API"
-  vpc_id      = module.vpc.vpc_id
-
-  dynamic "ingress" {
-    for_each = toset(var.puertos_publicos)
-    content {
-      description = "Acceso HTTP publico puerto ${ingress.value}"
-      from_port   = ingress.value
-      to_port     = ingress.value
-      protocol    = "tcp"
-      cidr_blocks = ["0.0.0.0/0"]
-    }
-  }
-
-  egress {
-    description = "Trafico de salida sin restricciones"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = local.tags_comunes
+  tags = merge(local.tags_comunes, { Name = "${local.prefijo}-alb-${each.key}-sg" })
 }
 
 # ------------------------------------------------------------------------------
-# Security Groups: Instancias EC2 (Web y Backends API)
+# Security Groups de las instancias EC2 (Web y Backends API)
+# HTTP solo desde su ALB + regla SSH administrativa condicional
 # ------------------------------------------------------------------------------
-resource "aws_security_group" "ec2_web" {
-  name        = "${local.prefijo}-ec2-web-sg"
-  description = "HTTP desde ALB Web y SSH administrativo condicional"
+resource "aws_security_group" "ec2" {
+  for_each = toset(["web", "api"])
+
+  name        = "${local.prefijo}-ec2-${each.key}-sg"
+  description = "HTTP desde ALB ${upper(each.key)} y SSH administrativo condicional"
   vpc_id      = module.vpc.vpc_id
 
   ingress {
-    description     = "HTTP exclusivamente desde el ALB Web"
+    description     = "HTTP exclusivamente desde el ALB ${upper(each.key)}"
     from_port       = 80
     to_port         = 80
     protocol        = "tcp"
-    security_groups = [aws_security_group.alb_web.id]
+    security_groups = [aws_security_group.alb[each.key].id]
   }
 
-  # Regla de administración (puerto 22) filtrada condicionalmente con for ... if
-  # Solo se genera si la regla contiene el ambiente actual (solo dev)
   dynamic "ingress" {
-    for_each = [
-      for r in local.reglas_seguridad : r
-      if contains(r.ambientes, var.environment) && r.puerto == 22
-    ]
+    for_each = local.reglas_admin
     content {
       description = ingress.value.descripcion
       from_port   = ingress.value.puerto
@@ -147,46 +127,7 @@ resource "aws_security_group" "ec2_web" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 
-  tags = local.tags_comunes
-}
-
-resource "aws_security_group" "ec2_api" {
-  name        = "${local.prefijo}-ec2-api-sg"
-  description = "HTTP desde ALB API y SSH administrativo condicional"
-  vpc_id      = module.vpc.vpc_id
-
-  ingress {
-    description     = "HTTP exclusivamente desde el ALB API"
-    from_port       = 80
-    to_port         = 80
-    protocol        = "tcp"
-    security_groups = [aws_security_group.alb_api.id]
-  }
-
-  # Regla de administración (puerto 22) filtrada condicionalmente con for ... if
-  dynamic "ingress" {
-    for_each = [
-      for r in local.reglas_seguridad : r
-      if contains(r.ambientes, var.environment) && r.puerto == 22
-    ]
-    content {
-      description = ingress.value.descripcion
-      from_port   = ingress.value.puerto
-      to_port     = ingress.value.puerto
-      protocol    = ingress.value.protocolo
-      cidr_blocks = ingress.value.cidr_blocks
-    }
-  }
-
-  egress {
-    description = "Salida total a Internet"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = local.tags_comunes
+  tags = merge(local.tags_comunes, { Name = "${local.prefijo}-ec2-${each.key}-sg" })
 }
 
 # ------------------------------------------------------------------------------
@@ -199,11 +140,11 @@ resource "aws_security_group" "rds" {
   vpc_id      = module.vpc.vpc_id
 
   ingress {
-    description     = "MySQL desde servidores backend API"
+    description     = "MySQL desde servidores web y backend API"
     from_port       = 3306
     to_port         = 3306
     protocol        = "tcp"
-    security_groups = [aws_security_group.ec2_api.id, aws_security_group.ec2_web.id]
+    security_groups = [for sg in aws_security_group.ec2 : sg.id]
   }
 
   egress {
@@ -214,5 +155,5 @@ resource "aws_security_group" "rds" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 
-  tags = local.tags_comunes
+  tags = merge(local.tags_comunes, { Name = "${local.prefijo}-rds-sg" })
 }

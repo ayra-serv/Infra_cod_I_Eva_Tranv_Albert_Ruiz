@@ -1,17 +1,17 @@
 # ==============================================================================
-# CÓMPUTO EC2 (MÓDULO LOCAL REUTILIZADO) - EVALUACIÓN PARCIAL N° 3 (AUY1103)
+# CÓMPUTO EC2 (MÓDULO LOCAL REUTILIZADO) - EVALUACIÓN FINAL TRANSVERSAL (AUY1103)
 # ==============================================================================
 
 # 1. Servidor Web Estático (1 instancia)
 module "servidor_estatico" {
   source = "./modules/servidor"
 
-  nombre         = "${local.prefijo}-web"
-  cantidad       = 1
-  tipo_instancia = local.tipo_instancia
-  ami_id         = data.aws_ami.al2023.id
-  subnet_ids     = module.vpc.public_subnets
-  security_group_ids = [aws_security_group.ec2_web.id]
+  nombre             = "${local.prefijo}-web"
+  cantidad           = 1
+  tipo_instancia     = var.tipos_instancia.web
+  ami_id             = data.aws_ami.al2023.id
+  subnet_ids         = module.vpc.public_subnets
+  security_group_ids = [aws_security_group.ec2["web"].id]
   instance_profile   = var.usar_lab_instance_profile ? "LabInstanceProfile" : null
 
   user_data = templatefile("${path.module}/templates/user_data_estatico.sh.tftpl", {
@@ -30,16 +30,16 @@ module "servidor_estatico" {
   depends_on = [terraform_data.guardas_validacion]
 }
 
-# 2. Servidores Backend Docker (cantidad parametrizada por ambiente: dev=2, qa=3, prod=4)
+# 2. Servidores Backend Docker (cantidad y tamaño parametrizados por ambiente en env/<ambiente>.tfvars)
 module "servidores_backend" {
   source = "./modules/servidor"
 
-  nombre         = "${local.prefijo}-backend"
-  cantidad       = local.backends_count
-  tipo_instancia = local.tipo_instancia
-  ami_id         = data.aws_ami.al2023.id
-  subnet_ids     = module.vpc.public_subnets
-  security_group_ids = [aws_security_group.ec2_api.id]
+  nombre             = "${local.prefijo}-backend"
+  cantidad           = var.cantidad_backends
+  tipo_instancia     = var.tipos_instancia.backend
+  ami_id             = data.aws_ami.al2023.id
+  subnet_ids         = module.vpc.public_subnets
+  security_group_ids = [aws_security_group.ec2["api"].id]
   instance_profile   = var.usar_lab_instance_profile ? "LabInstanceProfile" : null
 
   user_data = templatefile("${path.module}/templates/user_data_backend.sh.tftpl", {

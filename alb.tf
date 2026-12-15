@@ -1,5 +1,5 @@
 # ==============================================================================
-# APPLICATION LOAD BALANCERS (ALB) - EVALUACIÓN PARCIAL N° 3 (AUY1103)
+# APPLICATION LOAD BALANCERS (ALB) - EVALUACIÓN FINAL TRANSVERSAL (AUY1103)
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
@@ -9,7 +9,7 @@ resource "aws_lb" "web" {
   name               = local.nombre_alb_web
   internal           = false
   load_balancer_type = "application"
-  security_groups    = [aws_security_group.alb_web.id]
+  security_groups    = [aws_security_group.alb["web"].id]
   subnets            = module.vpc.public_subnets
 
   enable_deletion_protection = false
@@ -69,7 +69,7 @@ resource "aws_lb" "api" {
   name               = local.nombre_alb_api
   internal           = false
   load_balancer_type = "application"
-  security_groups    = [aws_security_group.alb_api.id]
+  security_groups    = [aws_security_group.alb["api"].id]
   subnets            = module.vpc.public_subnets
 
   enable_deletion_protection = false

@@ -1,8 +1,8 @@
 # ==============================================================================
-# DATA SOURCES - EVALUACIÓN PARCIAL N° 3 (AUY1103)
+# DATA SOURCES - EVALUACIÓN FINAL TRANSVERSAL (AUY1103)
 # ==============================================================================
 
-# Zonas de disponibilidad activas en la región (filtrando zonas compatibles con t3)
+# Zonas de disponibilidad activas en la región elegida
 data "aws_availability_zones" "available" {
   state = "available"
   filter {
@@ -11,16 +11,18 @@ data "aws_availability_zones" "available" {
   }
 }
 
-# Validación de soporte de tipo de instancia (us-east-1e no soporta t3)
-data "aws_ec2_instance_type_offerings" "t3" {
+# Zonas que ofrecen cada tipo de instancia parametrizado (ej. us-east-1e no ofrece t3)
+data "aws_ec2_instance_type_offerings" "tipos" {
+  for_each      = toset(local.tipos_ec2)
   location_type = "availability-zone"
+
   filter {
     name   = "instance-type"
-    values = ["t3.micro", "t3.small"]
+    values = [each.value]
   }
 }
 
-# Imagen AMI oficial más reciente de Amazon Linux 2023
+# Imagen AMI oficial más reciente de Amazon Linux 2023 (se resuelve por región)
 data "aws_ami" "al2023" {
   most_recent = true
   owners      = ["amazon"]
@@ -38,7 +40,7 @@ data "aws_ami" "al2023" {
   }
 }
 
-# Obtención de la IP pública del estudiante para regla administrativa condicional
-data "http" "ip_estudiante" {
+# IP pública de quien ejecuta Terraform, para la regla SSH administrativa
+data "http" "ip_ejecutor" {
   url = "https://checkip.amazonaws.com"
 }

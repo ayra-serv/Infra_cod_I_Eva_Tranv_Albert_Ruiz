@@ -1,5 +1,5 @@
 # ==============================================================================
-# BASE DE DATOS RDS MYSQL PERSISTENTE - EVALUACIÓN PARCIAL N° 3 (AUY1103)
+# BASE DE DATOS RDS MYSQL PERSISTENTE - EVALUACIÓN FINAL TRANSVERSAL (AUY1103)
 # ==============================================================================
 
 resource "random_password" "db" {
@@ -18,7 +18,7 @@ resource "aws_db_instance" "this" {
   identifier        = "${local.prefijo}-db"
   engine            = "mysql"
   engine_version    = "8.0"
-  instance_class    = "db.t3.micro"
+  instance_class    = var.tipos_instancia.base_datos
   allocated_storage = 20
   storage_type      = "gp2"
 
@@ -35,12 +35,12 @@ resource "aws_db_instance" "this" {
   # ----------------------------------------------------------------------------
   # Parametrización y Condiciones por Ambiente (Etapa 3 y Etapa 4)
   # ----------------------------------------------------------------------------
-  # Multi-AZ y Deletion Protection únicamente en prod mediante operador ternario
-  multi_az            = local.rds_multi_az
+  # Multi-AZ y Deletion Protection según local.politica (lookup por ambiente)
+  multi_az            = local.politica.multi_az
   deletion_protection = local.rds_deletion_protection
 
-  # Retención de backups derivada con lookup()
-  backup_retention_period = local.backup_retention_days
+  # Retención de backups parametrizada por ambiente (tfvars)
+  backup_retention_period = var.retencion_backups_dias
 
   # ----------------------------------------------------------------------------
   # Ciclo de Persistencia de Datos (Etapa 5)
