@@ -1,0 +1,54 @@
+#!/bin/bash
+TOKEN=$(curl -s -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
+INSTANCE_ID=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
+AZ=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/placement/availability-zone)
+
+mkdir -p /var/www/html
+cat <<HTML > /var/www/html/index.html
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Portal Corporativo - ${empresa_nombre}</title>
+  <style>
+    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; background-color: #f4f6f9; color: #333; }
+    header { background: #002b49; color: white; padding: 25px 40px; text-align: center; }
+    .badge { display: inline-block; padding: 6px 14px; background: #ffba08; color: #002b49; font-weight: bold; border-radius: 4px; font-size: 1.1em; letter-spacing: 1px; }
+    .container { max-width: 800px; margin: 40px auto; background: white; padding: 30px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+    h1 { margin-top: 0; }
+    table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+    th, td { text-align: left; padding: 12px; border-bottom: 1px solid #ddd; }
+    th { background: #f8f9fa; color: #555; }
+    footer { text-align: center; margin-top: 30px; font-size: 0.9em; color: #777; border-top: 1px solid #eee; padding-top: 15px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h2>${empresa_nombre} - ${proyecto_nombre}</h2>
+    <span class="badge">AMBIENTE: ${entorno}</span>
+  </header>
+  <div class="container">
+    <h1>Servidor Web Estatico Corporativo</h1>
+    <p>Infraestructura aprovisionada y gestionada mediante <strong>Terraform</strong> (Infraestructura como Codigo).</p>
+    
+    <h3>Metadatos de la Instancia</h3>
+    <table>
+      <tr><th>Parametro</th><th>Valor</th></tr>
+      <tr><td>ID de Instancia</td><td><code>$INSTANCE_ID</code></td></tr>
+      <tr><td>Zona de Disponibilidad</td><td><code>$AZ</code></td></tr>
+      <tr><td>Ambiente de Despliegue</td><td><strong>${entorno}</strong></td></tr>
+      <tr><td>Asignatura</td><td>${asignatura}</td></tr>
+    </table>
+
+    <footer>
+      <p><strong>Integrantes:</strong> ${integrantes_nombres}</p>
+      <p>Duoc UC &copy; 2026 - Evaluacion Parcial N&deg; 3</p>
+    </footer>
+  </div>
+</body>
+</html>
+HTML
+
+dnf install -y httpd && systemctl enable --now httpd || {
+  cd /var/www/html && python3 -m http.server 80 &
+}

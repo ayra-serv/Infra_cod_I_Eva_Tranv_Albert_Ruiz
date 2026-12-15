@@ -1,0 +1,23 @@
+#!/bin/bash
+TOKEN=$(curl -s -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
+INSTANCE_ID=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
+AZ=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/placement/availability-zone)
+
+mkdir -p /opt/docker-backend/html
+cat <<JSON > /opt/docker-backend/html/index.html
+{
+  "status": "healthy",
+  "service": "backend-api-docker",
+  "environment": "${entorno}",
+  "instance_id": "$INSTANCE_ID",
+  "availability_zone": "$AZ",
+  "project": "${proyecto_nombre}",
+  "timestamp": "$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+}
+JSON
+
+cd /opt/docker-backend/html
+python3 -m http.server 80 &
+
+dnf install -y docker
+systemctl enable --now docker

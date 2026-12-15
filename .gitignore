@@ -1,0 +1,25 @@
+# Terraform local files
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+*.tfvars.secret
+*.backup
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# CLI & OS
+.aws/
+.DS_Store
+Thumbs.db
+
+# Evidencias y artefactos locales (pueden contener credenciales, ARNs o datos personales)
+evidencias/
+*.pdf
+*_plan.txt
+*.tfplan
