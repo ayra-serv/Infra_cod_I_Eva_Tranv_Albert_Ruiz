@@ -173,6 +173,37 @@ Ejecución realizada el 15-12-2026 en el ambiente **dev** (`us-east-1`, workspac
 
 ![API de backends a través del ALB](capturas/dev/08b_api_backend_alb.png)
 
+### 5.5 Verificación en la consola de AWS
+
+Capturas tomadas desde la consola del Learner Lab (`us-east-1`) a resolución nativa 2× (2880 px de ancho). El ID de cuenta, el usuario y los ARN aparecen enmascarados.
+
+| # | Servicio | Qué evidencia |
+| :---: | :--- | :--- |
+| 1 | EC2 → Instancias | 3 instancias `t3.micro` en ejecución con 3/3 comprobaciones, repartidas en us-east-1a y us-east-1b |
+| 2 | EC2 → Balanceadores de carga | `duoc-plataforma-dev-api-alb` y `duoc-plataforma-dev-web-alb` activos, *internet-facing* |
+| 3 | EC2 → Grupos de destino | `duoc-plataforma-dev-api-tg` con 2 destinos **Healthy** en zonas distintas |
+| 4 | RDS | `duoc-plataforma-dev-db` **Disponible**, `db.t3.micro`, MySQL Community |
+| 5 | Secrets Manager | Secreto `duoc-plataforma-dev/rds/credenciales-…` (objeto nuevo) |
+| 6 | Systems Manager → Parameter Store | `/duoc-plataforma-dev/manifiesto` con el JSON generado por `jsonencode()` (objeto nuevo) |
+| 7 | CloudWatch → Alarmas | `duoc-plataforma-dev-api-backends-no-saludables` en estado **Correcto** (objeto nuevo) |
+| 8 | S3 → bucket del estado | `env:/dev/plataforma/terraform.tfstate`: estado remoto del workspace `dev` |
+
+![Consola EC2: instancias](capturas/dev/consola/01_ec2_instancias.png)
+
+![Consola EC2: balanceadores de carga](capturas/dev/consola/02_load_balancers.png)
+
+![Consola EC2: target group API con destinos healthy](capturas/dev/consola/03_target_group_api_healthy.png)
+
+![Consola RDS: base de datos](capturas/dev/consola/04_rds_base_datos.png)
+
+![Consola Secrets Manager](capturas/dev/consola/05_secrets_manager.png)
+
+![Consola SSM Parameter Store: manifiesto](capturas/dev/consola/06_ssm_parameter_manifiesto.png)
+
+![Consola CloudWatch: alarma](capturas/dev/consola/07_cloudwatch_alarma.png)
+
+![Consola S3: estado remoto del workspace dev](capturas/dev/consola/08_s3_estado_remoto_dev.png)
+
 ---
 
 ## 6. Ítem II — Modificación y optimización del script
@@ -386,7 +417,7 @@ flowchart LR
 | Aprovisionamiento | ✅ 39 recursos (`capturas/dev/02a`, `02b`) |
 | Actualización: objetos nuevos | ✅ 5 adiciones sin modificar lo existente (`03a`, `03b`) |
 | Actualización: modificación | ✅ Reemplazo controlado de la EC2 web (`03c`) |
-| Verificación | ✅ Outputs, state, HTTP, EC2, RDS y objetos nuevos (`04`, `05`, `06`, `08a`, `08b`) |
+| Verificación | ✅ Outputs, state, HTTP, EC2, RDS y objetos nuevos (`04`, `05`, `06`, `08a`, `08b`) y consola AWS (`consola/01` a `08`) |
 | Corrección de drift | ✅ 2 discrepancias corregidas (`07`) |
 | Desmantelamiento | `05-destruir.ps1 -Ambiente dev` al cierre de la evaluación (`09_terraform_destroy`) |
 
@@ -435,4 +466,4 @@ Generadas con `scripts/06-capturas.ps1 -Ambiente dev` (PNG a 2×, entre 2560 y 3
 | `07_drift.png` | Detección y corrección de drift |
 | `08a_portal_web_alb.png` / `08b_api_backend_alb.png` | Portal web y API a través de los ALB |
 
-Capturas de la consola AWS (se agregan en `capturas/dev/consola/`): EC2, Load Balancers y Target Groups, RDS, Secrets Manager, Parameter Store, CloudWatch Alarms y bucket del estado.
+Capturas de la consola AWS en `capturas/dev/consola/` (2880 px de ancho, ID de cuenta y usuario enmascarados): `01_ec2_instancias`, `02_load_balancers`, `03_target_group_api_healthy`, `04_rds_base_datos`, `05_secrets_manager`, `06_ssm_parameter_manifiesto`, `07_cloudwatch_alarma` y `08_s3_estado_remoto_dev`.
